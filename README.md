@@ -1,82 +1,59 @@
 # qbittorrent-webtorrent-flake
 
-A Nix flake for a [qBittorrent](https://www.qbittorrent.org/) that seeds to
-browsers.
+A Nix flake that builds [qBittorrent](https://www.qbittorrent.org/) with WebTorrent support, allowing it to seed directly to web browsers.
 
-A browser can't open the connections ordinary BitTorrent uses, so a page
-that downloads a torrent does it over WebRTC instead: "WebTorrent". Stock
-qBittorrent is built on libtorrent 2.0, which speaks to ordinary peers only,
-so however long it seeds, a browser never gets a byte from it. libtorrent's
-2.1 branch can speak WebTorrent as well, when built with it switched on.
-This flake builds that libtorrent and qBittorrent on top of it. The result
-seeds to ordinary peers and to browsers at once.
+Standard BitTorrent relies on raw TCP/UDP connections that browsers cannot make, so browser-based torrent clients transfer data over WebRTC instead (WebTorrent). Stock qBittorrent builds use libtorrent 2.0, which does not support WebTorrent—meaning browsers cannot download from them.
 
-> libtorrent 2.1 has no release yet: this builds a named commit of its
-> development branch. It is third-party packaging, not from the qBittorrent
-> or libtorrent projects.
+libtorrent's `RC_2_1` development branch adds WebTorrent support behind a build flag. This flake compiles libtorrent 2.1 with WebTorrent enabled and builds qBittorrent on top of it, so a single client can seed to both traditional BitTorrent peers and web browsers at the same time.
 
-## Using it
+> **Note:** Because libtorrent 2.1 has not been released yet, this flake pins a commit from its development branch. This is unofficial, third-party packaging and is not affiliated with the qBittorrent or libtorrent projects.
 
-This part is for people who want to run it. How the build works and how to
-maintain it is in [AGENTS.md](AGENTS.md).
+## Quick start
 
 ```sh
-# headless, driven through the web UI at http://localhost:8080
-nix run github:<owner>/qbittorrent-webtorrent-flake
+# Run headless qBittorrent (web UI at http://localhost:8080)
+nix run github:MatrixManAtYrService/qbittorrent-webtorrent-flake
 
-# with the desktop window
-nix run github:<owner>/qbittorrent-webtorrent-flake#qbittorrent
+# Run the desktop GUI
+nix run github:MatrixManAtYrService/qbittorrent-webtorrent-flake#qbittorrent
 
-# or into your profile
-nix profile install github:<owner>/qbittorrent-webtorrent-flake
+# Install into your Nix profile
+nix profile install github:MatrixManAtYrService/qbittorrent-webtorrent-flake
 ```
 
-The first build compiles libtorrent and qBittorrent, which takes a few
-minutes.
+The first build compiles both libtorrent and qBittorrent from source and takes a few minutes.
 
-| Output | What it is |
-|---|---|
-| `packages.<system>.qbittorrent-nox` (default) | qBittorrent without a window, driven through its web UI |
-| `packages.<system>.qbittorrent` | qBittorrent with its desktop window |
-| `packages.<system>.libtorrent` | libtorrent 2.1 with WebTorrent on, for building something else on |
-| `overlays.default` | the three as `qbittorrent-nox-webtorrent`, `qbittorrent-webtorrent` and `libtorrent-rasterbar-webtorrent`, leaving nixpkgs' own in place |
+For details on how the packages are built and how to update upstream pins, see [AGENTS.md](AGENTS.md).
 
-Built and run on `aarch64-darwin`. The other systems (`x86_64-linux`,
-`aarch64-linux`, `x86_64-darwin`) evaluate but have not been built.
+## Flake outputs
 
-## Seeding so that a browser can find you
+| Output | Description |
+| --- | --- |
+| `packages.<system>.qbittorrent-nox` (default) | Headless qBittorrent controlled through its web UI. |
+| `packages.<system>.qbittorrent` | Desktop qBittorrent with a GUI. |
+| `packages.<system>.libtorrent` | libtorrent 2.1 built with WebTorrent enabled, for use in other builds. |
+| `overlays.default` | Exposes `qbittorrent-nox-webtorrent`, `qbittorrent-webtorrent`, and `libtorrent-rasterbar-webtorrent` alongside nixpkgs' existing packages without overriding them. |
 
-Building it is half of it. These are the things that decided whether a
-browser got data, in the order they bit:
+**Platform support:** Built and tested on `aarch64-darwin`. The `x86_64-linux`, `aarch64-linux`, and `x86_64-darwin` outputs evaluate cleanly, but have not been built or tested yet.
 
-1. **The torrent needs a WebSocket tracker.** Browsers find peers only
-   through trackers they reach over `ws://` or `wss://` (a page served over
-   https can use only `wss://`). A torrent with only `udp://` or `http://`
-   trackers is invisible to them, and so is one found only through DHT.
-   Public ones that worked when this was written:
-   `wss://tracker.openwebtorrent.com` and `wss://tracker.webtorrent.dev`.
-2. **Announce to all of them.** Trackers added to a torrent together land in
-   one tier, and qBittorrent announces to the first that answers and stops.
-   If the browser is on a different tracker from that one, they never meet.
-   Turn on *Always announce to all trackers in a tier* (Options, Advanced;
-   `announce_to_all_trackers` in the web API).
-3. **A STUN server, on both ends.** Two machines behind home routers or a
-   phone network can't reach each other until each has asked a STUN server
-   what its address looks like from outside. qBittorrent's is the *WebTorrent
-   STUN server* setting and comes filled in
-   (`stun.l.google.com:19302`). The browser's side is up to the page: if it
-   names no STUN server, it works across one LAN and fails everywhere else.
-4. **Give a newcomer a few seconds.** Each announce carries a limited number
-   of connection offers (about ten), so on a busy torrent a browser may wait
-   for the next announce before the seeder reaches it.
+## Seeding to browsers
 
-To check a build is the right one: in the web UI or the window, the
-*WebTorrent STUN server* setting exists only when WebTorrent was compiled
-in, and `GET /api/v2/app/buildInfo` reports libtorrent 2.1.
+Having WebTorrent compiled in is necessary, but browsers still won't be able to connect unless the torrent and client are configured properly:
 
-## What was tested
+1. **Include a WebSocket tracker.** Browsers cannot use `udp://` or `http://` trackers and cannot find peers via DHT. They only discover peers through `ws://` or `wss://` trackers (pages served over HTTPS require `wss://`). Add at least one WebSocket tracker to the torrent. Public trackers that have worked in testing:
+   - `wss://tracker.openwebtorrent.com`
+   - `wss://tracker.webtorrent.dev`
+2. **Announce to all trackers in a tier.** Trackers added together are placed in the same tier, and by default qBittorrent stops announcing once the first tracker responds. If a browser connects to a different tracker in that tier, the two will never find each other. Enable **Always announce to all trackers in a tier** under *Options → Advanced* (or set `announce_to_all_trackers` via the Web API).
+3. **Configure STUN on both ends.** WebRTC peers behind NAT (such as home routers or cellular networks) need a STUN server to discover their external address. qBittorrent preconfigures its side via the **WebTorrent STUN server** setting (`stun.l.google.com:19302`). The browser client must also configure a STUN server; without one, transfers will only work on the same local network.
+4. **Allow a few seconds for connection offers.** Each tracker announce sends a limited number of WebRTC offers (around 10). On a busy torrent, a newly joined browser peer may need to wait for the next announce cycle before the seeder connects to it.
 
-Seeding BitTorrent v2 torrents from `qbittorrent-nox` on a Mac to browser
-pages (on the same LAN, and on a phone on a mobile network) through the two public trackers above. Downloading
-*from* browsers into qBittorrent, v1-only torrents, and the desktop window's
-own use were not tested.
+### Verifying the build
+
+To confirm that WebTorrent support is active:
+- Check qBittorrent's settings for **WebTorrent STUN server**—this option only appears when libtorrent was built with WebTorrent enabled.
+- Query `GET /api/v2/app/buildInfo` and confirm the reported libtorrent version is `2.1.x`.
+
+## Testing status
+
+- **Tested:** Seeding BitTorrent v2 torrents from `qbittorrent-nox` on `aarch64-darwin` to browsers on both the same LAN and a phone over a cellular network, using the two public trackers listed above.
+- **Not yet tested:** Downloading *from* browsers into qBittorrent, BitTorrent v1-only torrents, the desktop GUI (`qbittorrent`), and builds on Linux or `x86_64-darwin`.
