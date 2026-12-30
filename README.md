@@ -45,7 +45,11 @@ Having WebTorrent compiled in is necessary, but browsers still won't be able to 
    - `wss://tracker.webtorrent.dev`
 2. **Announce to all trackers in a tier.** Trackers added together are placed in the same tier, and by default qBittorrent stops announcing once the first tracker responds. If a browser connects to a different tracker in that tier, the two will never find each other. Enable **Always announce to all trackers in a tier** under *Options → Advanced* (or set `announce_to_all_trackers` via the Web API).
 3. **Configure STUN on both ends.** WebRTC peers behind NAT (such as home routers or cellular networks) need a STUN server to discover their external address. qBittorrent preconfigures its side via the **WebTorrent STUN server** setting (`stun.l.google.com:19302`). The browser client must also configure a STUN server; without one, transfers will only work on the same local network.
-4. **Allow a few seconds for connection offers.** Each tracker announce sends a limited number of WebRTC offers (around 10). On a busy torrent, a newly joined browser peer may need to wait for the next announce cycle before the seeder connects to it.
+4. **Expect silent throttling past 10 offers per announce.** libtorrent caps inbound WebRTC offers at 10 per announce cycle and silently drops extras until the next announce refills the quota (minimum interval defaults to 60 seconds). On a busy torrent, a new browser peer may time out or wait until the next announce before connecting.
+
+### Known quirks
+
+Beyond basic setup, we've run into a few subtler libtorrent and ecosystem behaviours worth knowing about—including an all-zero/mismatched first-handshake info-hash on BitTorrent v2 and hybrid torrents, the silent 10-offer cap, and limited v2 support in JS WebTorrent clients. See [docs/webtorrent-quirks.md](docs/webtorrent-quirks.md) for details, root causes, and workarounds.
 
 ### Verifying the build
 
